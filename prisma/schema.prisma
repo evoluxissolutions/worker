@@ -1,0 +1,337 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  ADMIN
+  SUPERVISOR
+  AGENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ConversationStatus {
+  AI_ACTIVE
+  WAITING_HUMAN
+  HUMAN_ATTENDING
+  FINISHED
+  BLOCKED
+}
+
+enum MessageSenderType {
+  CUSTOMER
+  AGENT
+  AI
+  SYSTEM
+}
+
+enum MessageStatus {
+  RECEIVED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  STICKER
+  LOCATION
+  CONTACT
+  UNKNOWN
+}
+
+enum WhatsAppInstanceType {
+  CLOUD_API
+  QR_CODE
+}
+
+enum WhatsAppInstanceStatus {
+  PENDING
+  CONNECTED
+  DISCONNECTED
+  CONNECTING
+  ERROR
+  BLOCKED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  companyId    String
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name         String
+  email        String       @unique
+  passwordHash String
+  role         UserRole     @default(AGENT)
+  status       UserStatus   @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  assignedConversations Conversation[] @relation("AssignedConversations")
+  sentMessages          Message[]
+  auditLogs             AuditLog[]
+
+  @@index([companyId])
+  @@index([email])
+}
+
+model Company {
+  id        String        @id @default(cuid())
+  name      String
+  slug      String        @unique
+  status    CompanyStatus @default(ACTIVE)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  users             User[]
+  customers         Customer[]
+  conversations     Conversation[]
+  messages          Message[]
+  departments       Department[]
+  tags              Tag[]
+  knowledgeBase     KnowledgeBase[]
+  automationLogs    AutomationLog[]
+  auditLogs         AuditLog[]
+  appSettings       AppSetting[]
+  whatsappInstances WhatsAppInstance[]
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String?
+  phone     String
+  email     String?
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversations Conversation[]
+
+  @@unique([companyId, phone])
+  @@index([phone])
+  @@index([companyId])
+}
+
+model Conversation {
+  id                 String             @id @default(cuid())
+  companyId          String
+  company            Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customerId         String
+  customer           Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  whatsappInstanceId String?
+  whatsappInstance   WhatsAppInstance?  @relation(fields: [whatsappInstanceId], references: [id], onDelete: SetNull)
+  status             ConversationStatus @default(AI_ACTIVE)
+  aiEnabled          Boolean            @default(true)
+  assignedToId       String?
+  assignedTo         User?              @relation("AssignedConversations", fields: [assignedToId], references: [id], onDelete: SetNull)
+  departmentId       String?
+  department         Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  lastMessageAt      DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  messages Message[]
+  tags     ConversationTag[]
+  logs     AutomationLog[]
+
+  @@index([companyId])
+  @@index([customerId])
+  @@index([status])
+  @@index([assignedToId])
+  @@index([whatsappInstanceId])
+  @@index([lastMessageAt])
+}
+
+model Message {
+  id                 String            @id @default(cuid())
+  companyId          String
+  company            Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversationId     String
+  conversation       Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  whatsappInstanceId String?
+  whatsappInstance   WhatsAppInstance? @relation(fields: [whatsappInstanceId], references: [id], onDelete: SetNull)
+  senderType         MessageSenderType
+  senderUserId       String?
+  senderUser         User?             @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  content            String            @db.Text
+  messageType        MessageType       @default(TEXT)
+  whatsappMessageId  String?
+  status             MessageStatus     @default(RECEIVED)
+  rawPayload         Json?
+  createdAt          DateTime          @default(now())
+
+  @@index([companyId])
+  @@index([conversationId])
+  @@index([whatsappInstanceId])
+  @@index([whatsappMessageId])
+  @@index([createdAt])
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversations Conversation[]
+
+  @@index([companyId])
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  color     String   @default("#07B5FA")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversations ConversationTag[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+}
+
+model ConversationTag {
+  conversationId String
+  tagId          String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  tag            Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, tagId])
+}
+
+model KnowledgeBase {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title     String
+  content   String   @db.Text
+  category  String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([active])
+  @@index([category])
+}
+
+model AutomationLog {
+  id             String       @id @default(cuid())
+  companyId      String
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  event          String
+  status         String
+  payload        Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([companyId])
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String?
+  entityId  String?
+  ipAddress String?
+  userAgent String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ipAddress String?
+  success   Boolean
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([ipAddress])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  key       String
+  value     String   @db.Text
+  isSecret  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, key])
+  @@index([companyId])
+}
+
+model WhatsAppInstance {
+  id                       String                 @id @default(cuid())
+  companyId                String
+  company                  Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name                     String
+  type                     WhatsAppInstanceType
+  status                   WhatsAppInstanceStatus @default(PENDING)
+  phoneNumber              String?
+  displayName              String?
+  isDefault                Boolean                @default(false)
+  cloudPhoneNumberId       String?
+  cloudBusinessAccountId   String?
+  cloudAccessTokenEncrypted String?               @db.Text
+  cloudVerifyTokenEncrypted String?               @db.Text
+  cloudAppSecretEncrypted   String?               @db.Text
+  qrSessionId              String?
+  qrCode                   String?                @db.Text
+  qrStatus                 String?
+  lastConnectedAt          DateTime?
+  lastDisconnectedAt       DateTime?
+  lastError                String?                @db.Text
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+
+  conversations Conversation[]
+  messages      Message[]
+
+  @@index([companyId])
+  @@index([status])
+  @@index([type])
+}
